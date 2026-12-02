@@ -1,0 +1,20 @@
+# Render Blueprint — VerdictKit public competition demonstration (Kiroween 2026).
+# Lives only on branch deployment/render-demo. Creating it from the Dashboard starts a paid Starter
+# service, so create it only after the deployment readiness report is approved.
+# Details and the security model: deploy/render/README.md
+services:
+  - type: web
+    name: verdictkit-demo
+    runtime: docker
+    repo: https://github.com/koushikark22/verdictkit
+    branch: deployment/render-demo
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    plan: 0.5c-512mb          # Starter: 0.5 CPU / 512 MB. Measured peak use is in deploy/render/README.md.
+    region: ohio
+    numInstances: 1           # required: case ownership and the disposable keys are per instance
+    healthCheckPath: /__gateway/health
+    autoDeployTrigger: off    # deploy only by an explicit manual deploy
+    maxShutdownDelaySeconds: 15
+    # No environment variables or secrets are needed: every key is generated inside the container.
+    # For a custom domain only, add VK_PUBLIC_HOSTS=<domain> in the Dashboard.
