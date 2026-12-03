@@ -93,7 +93,7 @@ The image build runs on Render's builders, not within the 512 MB instance.
    docker run -d --name vk-render-test -p 127.0.0.1:10000:10000 `
      -e VK_PUBLIC_HOSTS=localhost:10000 -e VK_ALLOW_HTTP_ORIGIN=1 verdictkit:render-demo
    docker logs vk-render-test          # expect "Backend healthy: contract 1.2.0, isolation ENFORCED, judge mode on."
-   python deploy/render/acceptance.py http://localhost:10000 --cli .venv\Scripts\verdictkit.exe
+   python deploy/render/acceptance.py http://localhost:10000 --mode local --cli .venv\Scripts\verdictkit.exe   # 67 PASS, 0 SKIPPED
    docker rm -f vk-render-test
    docker run --rm verdictkit:render-demo gate-sign      # certified signing gate, run inside this image
    docker run --rm verdictkit:render-demo gate-startup   # certified judge-mode startup gate
@@ -136,8 +136,14 @@ Blueprint alternative: New → Blueprint → this repository, branch `deployment
    `[gateway] listening on 0.0.0.0:10000`. Two platform-specific stops are fail-closed by design and mean
    **do not proceed**: `[keys] /dev/shm/vk-keys is not on tmpfs; refusing ...` or a `setpriv` permission
    error. Neither is to be worked around by weakening the key hand-off or the user separation.
-2. `python deploy/render/acceptance.py https://verdictkit-demo.onrender.com --cli .venv\Scripts\verdictkit.exe`
-   (it ends with a 140-request rate probe against an unknown case id: answered by the gateway, never by the backend; it limits your own address for up to 60 s; `--no-rate` skips it, `--rate-limit N` if you changed `VK_LIMIT_API_PER_MIN`).
+2. `python deploy/render/acceptance.py https://verdictkit-demo.onrender.com --mode public --cli .venv\Scripts\verdictkit.exe`
+   Public mode sends only browser headers (never `CF-Connecting-IP`, `X-Forwarded-For` or any other
+   forwarding header, which Cloudflare refuses with error 1000), gives each test session its own cookie,
+   paces all sessions under one real address's budgets, and waits up to 4 minutes for a cold Free
+   instance. Expected: 50 PASS, 0 FAIL, 20 SKIPPED. The skipped checks (foreign Host, malformed and NTFS
+   paths, oversized declared/streamed uploads, OPTIONS/TRACE, rate-limit stress) are those whose outcome
+   the upstream ingress decides; they are covered by `--mode local` and are never counted as passes.
+   `--mode local` refuses non-loopback targets.
 3. Open the URL, confirm the header shows API 1.2.0 / ENFORCED / judge mode, run one Quote, one Reel and
    one Verify Lab demonstration.
 
