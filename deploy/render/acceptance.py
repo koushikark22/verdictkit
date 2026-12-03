@@ -100,11 +100,71 @@ def run_case(c: Client, intake: dict) -> tuple[str | None, dict | None, bytes | 
     return cid, outcome, (bundle if st == 200 else None)
 
 
+def rate_probe(base: str, limit: int, extra: int = 20, workers: int = 4) -> None:
+    """Send limit+extra API requests from one client inside one 60 s window, over keep-alive connections.
+
+    The target is an unknown case id: the gateway counts it against the per-client API limit and answers
+    404 itself, so the probe never reaches the backend and never spends its shared request budget.
+    Earlier requests from the same address in the same minute also count, so at most `limit` may pass.
+    """
+    import threading
+    import time
+
+    c = Client(base)
+    conn_cls = http.client.HTTPSConnection if c.scheme == "https" else http.client.HTTPConnection
+    path = "/api/v1/cases/case_" + "0" * 32
+    headers = {"Host": c.host_header, "Accept": "application/json", "CF-Connecting-IP": c.ip,
+               "Sec-Fetch-Site": "same-origin", "Connection": "keep-alive"}
+    total = limit + extra
+    lock = threading.Lock()
+    todo = list(range(total))
+    seen: list[tuple[int, str | None]] = []
+
+    def worker() -> None:
+        conn = conn_cls(c.host, c.port, timeout=30)
+        while True:
+            with lock:
+                if not todo:
+                    break
+                todo.pop()
+            try:
+                conn.request("GET", path, headers=headers)
+                r = conn.getresponse()
+                r.read()
+                item = (r.status, r.getheader("Retry-After"))
+            except (OSError, http.client.HTTPException):
+                conn.close()
+                conn = conn_cls(c.host, c.port, timeout=30)
+                item = (0, None)
+            with lock:
+                seen.append(item)
+        conn.close()
+
+    start = time.monotonic()
+    threads = [threading.Thread(target=worker) for _ in range(workers)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    elapsed = time.monotonic() - start
+    passed = sum(1 for s, _ in seen if s == 404)
+    limited = [ra for s, ra in seen if s == 429]
+    other = sorted({s for s, _ in seen if s not in (404, 429)})
+    print(f"      {total} requests in {elapsed:.1f} s: {passed} x 404 (counted, not limited), {len(limited)} x 429, other {other or 'none'}")
+    if not check(elapsed < 50, "rate probe finished inside one 60 s window (otherwise the result is inconclusive)"):
+        return
+    check(not other, "rate probe saw only 404 (counted) and 429 (limited)")
+    check(passed <= limit, f"no more than {limit} requests passed the per-client limit")
+    check(len(limited) >= extra, f"at least {extra} requests over the limit were refused with 429")
+    check(bool(limited) and all(ra and ra.isdigit() and 1 <= int(ra) <= 60 for ra in limited), "every 429 carries Retry-After (1-60 s)")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("base")
     ap.add_argument("--cli", help="path to the verdictkit CLI for offline verification")
     ap.add_argument("--no-rate", action="store_true")
+    ap.add_argument("--rate-limit", type=int, default=120, help="the gateway's VK_LIMIT_API_PER_MIN (default 120)")
     args = ap.parse_args()
     base = args.base.rstrip("/")
     here = os.path.dirname(os.path.abspath(__file__))
@@ -241,9 +301,7 @@ def main() -> int:
 
     if not args.no_rate:
         print("== Rate limiting")
-        c = Client(base)
-        codes = [c.req("GET", "/api/v1/demo/status")[0] for _ in range(130)]
-        check(429 in codes and codes[0] == 200, "per-client API rate limit returns 429")
+        rate_probe(base, args.rate_limit)
 
     failed = [n for ok, n in RESULTS if not ok]
     print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks passed")

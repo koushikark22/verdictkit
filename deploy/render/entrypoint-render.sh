@@ -104,7 +104,8 @@ echo "[render] Backend healthy: contract 1.2.0, isolation ENFORCED, judge mode o
 limits=()
 for name in VK_LIMIT_REQ_PER_MIN VK_LIMIT_API_PER_MIN VK_LIMIT_WRITES_PER_MIN VK_LIMIT_GLOBAL_WRITES_PER_MIN \
             VK_LIMIT_UPLOADS_PER_MIN VK_LIMIT_INFLIGHT VK_LIMIT_INFLIGHT_PER_CLIENT VK_LIMIT_STREAMS \
-            VK_LIMIT_STREAMS_PER_CLIENT VK_LIMIT_CASES_PER_SESSION VK_LIMIT_CASES_TOTAL VK_LIMIT_WRITES_PER_CASE; do
+            VK_LIMIT_STREAMS_PER_CLIENT VK_LIMIT_CASES_PER_SESSION VK_LIMIT_CASES_TOTAL VK_LIMIT_WRITES_PER_CASE \
+            VK_LIMIT_TRACKED_CLIENTS; do
     value="${!name:-}"
     [ -z "$value" ] && continue
     case "$value" in *[!0-9]*) echo "[render] ${name} must be a number" >&2; exit 2 ;; esac

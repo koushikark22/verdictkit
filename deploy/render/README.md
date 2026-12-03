@@ -40,9 +40,23 @@ All limits can be lowered (or raised) without a code change through `VK_LIMIT_*`
 (names in `gateway-render.mjs`); the defaults match the certified backend's 120 requests/min so the
 certified browser E2E pacing passes unchanged.
 
+Client identity and tracking bounds: per-client limits key on `CF-Connecting-IP`, which Render's ingress
+sets and overwrites; `X-Forwarded-For` is never read. A request without a valid single address in that
+header goes to one shared "untrusted" bucket (it cannot borrow or multiply quota); IPv6 is bucketed per
+/64. Each limiter tracks at most `VK_LIMIT_TRACKED_CLIENTS` (default 20,000) clients per 60 s window;
+expired entries are removed continuously, and when the table is full a *new* client receives 429 with
+`Retry-After` while already-tracked clients are unaffected. Measured: 60,000 distinct addresses in 9 s →
+exactly 20,000 admitted, 40,000 refused, gateway memory 48 → 73 MiB. The response cache holds at most two
+fixed entries (`/api/v1/health`, `/api/v1/claim-types`), each ≤ 512 KiB.
+
+Uploaded bundles: the gateway streams them and never writes to disk. The certified backend spools each
+upload to a private `TemporaryDirectory` and replays it in a namespace removed in `finally` (orphans
+swept at start); the container file system is discarded on every restart. Verified empty after good,
+junk, hostile (48 MiB uncompressed), oversized (413) and client-aborted uploads.
+
 Residual, stated plainly: a numeric field can still carry digits a visitor chooses to type; that is
-inherent in a calculator and is mitigated by expiry, per-session isolation and no logging. Per-client
-limits use Cloudflare's `CF-Connecting-IP`; the global limits hold regardless. A single abusive client
+inherent in a calculator and is mitigated by expiry, per-session isolation and no logging.  A flood from more than 20,000 distinct real addresses
+within one minute would delay new visitors by up to 60 s. A single abusive client
 can still make other users wait up to a minute (429), but cannot read or alter their cases.
 
 ## Resources (Render Starter, 0.5 CPU / 512 MB)
@@ -123,7 +137,7 @@ Blueprint alternative: New → Blueprint → this repository, branch `deployment
    **do not proceed**: `[keys] /dev/shm/vk-keys is not on tmpfs; refusing ...` or a `setpriv` permission
    error. Neither is to be worked around by weakening the key hand-off or the user separation.
 2. `python deploy/render/acceptance.py https://verdictkit-demo.onrender.com --cli .venv\Scripts\verdictkit.exe`
-   (it ends with a 130-request rate probe that briefly limits your own address; add `--no-rate` to skip it).
+   (it ends with a 140-request rate probe against an unknown case id: answered by the gateway, never by the backend; it limits your own address for up to 60 s; `--no-rate` skips it, `--rate-limit N` if you changed `VK_LIMIT_API_PER_MIN`).
 3. Open the URL, confirm the header shows API 1.2.0 / ENFORCED / judge mode, run one Quote, one Reel and
    one Verify Lab demonstration.
 

@@ -133,26 +133,62 @@ function apiError(res, status, code, message, extra = {}) {
   sendJson(res, status, { contractVersion: CONTRACT, error: { code, message, field: null } }, extra);
 }
 
-function validIp(v) { return typeof v === "string" && net.isIP(v.trim()) ? v.trim() : null; }
+// Client identity for per-client limits. On Render the public ingress sets CF-Connecting-IP to the
+// connecting client's address and overwrites any client-supplied value, so it is the only trusted source.
+// X-Forwarded-For is never read. A request without a valid trusted header (not expected on Render) is
+// put in one shared "untrusted" bucket: it can neither borrow another client's quota nor mint new ones.
+// IPv6 clients are bucketed per /64, so rotating addresses inside one allocation gains nothing.
 const IP_HEADER = (env.VK_CLIENT_IP_HEADER ?? "cf-connecting-ip").toLowerCase();
-/** Rate-limit key. Spoofing it only moves a client between per-client buckets; global limits still apply. */
-function clientKey(req) {
-  if (IP_HEADER !== "socket") {
-    const direct = validIp(req.headers[IP_HEADER]);
-    if (direct) return direct;
-    const xff = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-    const last = validIp(xff[xff.length - 1]);
-    if (last) return last;
+if (IP_HEADER !== "socket" && !/^[a-z0-9-]{1,64}$/.test(IP_HEADER)) die("VK_CLIENT_IP_HEADER must be a header name or 'socket'");
+function v6Prefix64(v) {
+  let s = v.toLowerCase().split("%")[0];
+  const tail4 = /^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s);
+  if (tail4) {
+    const o = tail4.slice(2).map(Number);
+    s = `${tail4[1]}${((o[0] << 8) | o[1]).toString(16)}:${((o[2] << 8) | o[3]).toString(16)}`;
   }
-  return req.socket.remoteAddress ?? "unknown";
+  const parts = s.split("::");
+  const head = parts[0] ? parts[0].split(":") : [];
+  const tail = parts.length > 1 && parts[1] ? parts[1].split(":") : [];
+  const groups = parts.length > 1 ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail] : head;
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+function bucketIp(raw) {
+  if (typeof raw !== "string") return null;
+  const v = raw.trim();
+  const kind = net.isIP(v);
+  if (kind === 4) return v;
+  if (kind !== 6) return null;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(v);
+  return mapped ? mapped[1] : v6Prefix64(v);
+}
+function clientKey(req) {
+  if (IP_HEADER === "socket") return bucketIp(req.socket.remoteAddress) ?? "untrusted:socket";
+  return bucketIp(req.headers[IP_HEADER]) ?? "untrusted:no-client-ip";
 }
 
+// Fixed 60 s windows with a hard bound on tracked keys. Map order is window-start order (an expired key
+// is deleted before it is re-inserted), so expired entries are always at the front and cleanup stops at
+// the first live one. When the bound is reached and nothing has expired, a NEW key is refused (429)
+// rather than growing the map; keys already tracked keep being served normally.
+const MAX_TRACKED = intEnv("VK_LIMIT_TRACKED_CLIENTS", 20000, 100, 200000);
 class Window {
-  constructor(limit) { this.limit = limit; this.map = new Map(); }
+  constructor(limit, maxKeys = MAX_TRACKED) { this.limit = limit; this.maxKeys = maxKeys; this.map = new Map(); }
+  sweep(now = Date.now()) {
+    for (const [k, v] of this.map) { if (now - v.start < 60000) break; this.map.delete(k); }
+  }
   hit(key, now = Date.now()) {
-    if (this.map.size > 20000) for (const [k, v] of this.map) if (now - v.start >= 60000) this.map.delete(k);
     let w = this.map.get(key);
-    if (!w || now - w.start >= 60000) { w = { start: now, count: 0 }; this.map.set(key, w); }
+    if (w && now - w.start >= 60000) { this.map.delete(key); w = undefined; }
+    if (!w) {
+      if (this.map.size >= this.maxKeys) this.sweep(now);
+      if (this.map.size >= this.maxKeys) {
+        const oldest = this.map.values().next().value;
+        return Math.max(1, Math.ceil((oldest.start + 60000 - now) / 1000));
+      }
+      w = { start: now, count: 0 };
+      this.map.set(key, w);
+    }
     if (w.count >= this.limit) return Math.max(1, Math.ceil((w.start + 60000 - now) / 1000));
     w.count += 1;
     return 0;
@@ -160,6 +196,8 @@ class Window {
 }
 const rlAll = new Window(L.reqPerMin), rlApi = new Window(L.apiPerMin), rlWrite = new Window(L.writesPerMin);
 const rlGlobalWrite = new Window(L.globalWritesPerMin), rlUpload = new Window(L.uploadsPerMin);
+const WINDOWS = [rlAll, rlApi, rlWrite, rlGlobalWrite, rlUpload];
+setInterval(() => { const now = Date.now(); for (const w of WINDOWS) w.sweep(now); }, 15000).unref();
 
 class Gauge {
   constructor(total, per) { this.total = total; this.per = per; this.n = 0; this.by = new Map(); }
@@ -319,6 +357,9 @@ function proxy(req, res, pathAndQuery, { body, inspect, stream = false, timeoutM
 
 // Health and claim types are identical for every caller: answer from a short cache so open tabs
 // polling every 30 s do not spend the backend's shared request budget.
+// Bounded by construction: only these two fixed paths (no query string) are ever stored, one entry each,
+// each body at most 512 KiB (the proxy's inspection cap), replaced in place every 10 s.
+const CACHEABLE = new Set(["/api/v1/health", "/api/v1/claim-types"]);
 const cache = new Map();   // path -> { at, status, headers, body }
 function cachedGet(req, res, p) {
   const hit = cache.get(p);
@@ -327,7 +368,7 @@ function cachedGet(req, res, p) {
     return res.end(hit.body);
   }
   proxy(req, res, p, { inspect: (status, buf) => {
-    if (status === 200) cache.set(p, { at: Date.now(), status, body: buf,
+    if (status === 200 && CACHEABLE.has(p)) cache.set(p, { at: Date.now(), status, body: buf,
       headers: { "content-type": "application/json", "cache-control": "no-store", "x-verdictkit-contract": CONTRACT } });
   } });
 }
@@ -370,7 +411,7 @@ async function api(req, res, url, pathname, client, sid) {
   }
   const target = url.pathname + url.search;
   // Health and claim types come from a 10 s cache and never reach the backend: not counted.
-  if (method === "GET" && (pathname === "/api/v1/health" || pathname === "/api/v1/claim-types") && !url.search) {
+  if (method === "GET" && CACHEABLE.has(pathname) && !url.search) {
     return cachedGet(req, res, pathname);
   }
   let wait = rlApi.hit(client);
@@ -515,6 +556,6 @@ server.maxConnections = 256;
 server.on("clientError", (_e, socket) => { if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); else socket.destroy(); });
 server.on("error", (e) => die(`listen failed: ${e.code ?? e.message}`));
 server.listen(port, BIND, () => {
-  log(`listening on ${BIND}:${port}; backend 127.0.0.1:${apiPort} (loopback); hosts: ${[...hosts].join(", ")}`);
+  log(`listening on ${BIND}:${port}; backend 127.0.0.1:${apiPort} (loopback); hosts: ${[...hosts].join(", ")}; client address from ${IP_HEADER}`);
 });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => server.close(() => process.exit(0)));
