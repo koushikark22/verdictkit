@@ -1,0 +1,9 @@
+row,timestamp_utc,tool,result_found,result_count,success,status
+1,2026-11-27T17:30:03.669Z,list_claim_types,True,1,False,failed
+2,2026-11-27T17:30:10.897Z,list_claim_types,True,1,False,failed
+3,2026-11-27T17:49:54.647Z,list_claim_types,True,1,False,failed
+4,2026-11-27T17:51:29.367Z,list_claim_types,True,1,False,failed
+5,2026-11-27T17:54:28.102Z,list_claim_types,True,1,True,completed
+6,2026-11-27T17:54:38.980Z,verify_claim,True,1,True,completed
+7,2026-11-27T17:54:50.824Z,explain_verdict,True,1,True,completed
+8,2026-11-27T17:54:50.839Z,replay_bundle,True,1,True,completed

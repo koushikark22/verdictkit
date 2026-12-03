@@ -20,6 +20,12 @@ VerdictKit freezes a claim, seals the claimed answer away from the examiner, rec
 
 A third claim type (`examples/stub_claimtype`) runs through the same core with zero core edits. That is the reuse proof.
 
+## Built with Kiro: engineering evidence
+
+VerdictKit uses Kiro specifications, steering, automated security hooks and a native MCP integration. The recovered owner audit records **3,210.48 metadata-attributed credits**, **2,745 unique request identifiers**, and **4/4 MCP tools successfully exercised** in the final November 27 session. The existing repository evidence records an automatic security fence run with 61 passing tests.
+
+[Explore the Kiro engineering evidence](docs/kiro-evidence/README.md) for the contribution matrix, usage methodology, execution records, cropped screenshots and integrity manifest. The audit is owner-generated, with explicit attribution and verification limitations.
+
 ## See it in action
 
 | Quote Autopsy | Reel Autopsy |
