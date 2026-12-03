@@ -1,9 +1,39 @@
-# VerdictKit on Render — public competition demonstration
+# VerdictKit on Render: restricted public demonstration
 
-Branch `deployment/render-demo` only. The certified default branch (`feature/kiro-next-phase` at
-`4dcd90f`), the tags `v1.0.0-submission` and `verified-quote-e2e-20261118`, and every `evidence/*` and
-`backup/*` branch are untouched. Nothing in `core/`, `apps/`, `api/`, `ui/`, `ui-kit/`, `scripts/` or
+**Live:** https://verdictkit-demo.onrender.com. Sample data only. Judge instructions:
+[README, "Test the live demo"](https://github.com/koushikark22/verdictkit/blob/feature/kiro-next-phase/README.md#test-the-live-demo)
+on the default branch.
+
+Branch `deployment/render-demo` only. It adds deployment files on top of the certified commit
+`4dcd90f` (default branch `feature/kiro-next-phase`, CI run
+[46066572479](https://github.com/koushikark22/verdictkit/actions/runs/46066572479)). The tags
+`v1.0.0-submission` and `verified-quote-e2e-20261118`, and every `evidence/*` and `backup/*` branch,
+are untouched. Nothing in `core/`, `apps/`, `api/`, `ui/`, `ui-kit/`, `scripts/` or
 `deploy/entrypoint.sh` is modified; this directory and `render.yaml` are the whole change.
+
+## Current deployment
+
+| Item | Value |
+|---|---|
+| URL | https://verdictkit-demo.onrender.com |
+| Running commit | `209062b` (gateway hardening). `619031f` changes only `acceptance.py` and this README, so the running image is unaffected. |
+| Instance | Render Free, 1 instance, $0/month compute; auto-deploy off |
+| Health check | `/__gateway/health`: 200 only when the API reports contract 1.2.0, ENFORCED isolation and judge mode |
+| Cloud startup (observed) | contract 1.2.0, isolation ENFORCED, judge mode on, Ed25519 demonstration signer, separate OS users |
+| Public HTTPS (observed) | health 200; session cookie `Secure; HttpOnly; SameSite=Strict`; HSTS sent |
+| Local container acceptance (`--mode local`) | 67 passed, 0 failed, 0 skipped |
+| Public HTTPS acceptance (`--mode public`) | 50 passed, 0 failed, 20 skipped (checks the hosting edge decides; covered locally; not counted as passed) |
+
+### Free-plan limitations
+
+* After 15 minutes without traffic the service sleeps. The next request wakes it, which takes about a
+  minute, and Render shows a loading page meanwhile.
+* Every sleep, restart or redeploy discards the file system: all cases go, and a new disposable signer
+  and trust store are generated. A bundle downloaded before that shows an untrusted signer against the
+  new trust store, which is the correct result. Download a bundle and the trust store in the same visit.
+* Render may restart a Free service at any time. Free instance hours are limited per workspace each month.
+* Lower CPU than paid instances, so examinations are slower than on a workstation. Memory fits
+  comfortably (see Resources).
 
 ## What runs
 
@@ -59,7 +89,7 @@ inherent in a calculator and is mitigated by expiry, per-session isolation and n
 within one minute would delay new visitors by up to 60 s. A single abusive client
 can still make other users wait up to a minute (429), but cannot read or alter their cases.
 
-## Resources (Render Starter, 0.5 CPU / 512 MB)
+## Resources (Render Free, 512 MB)
 
 Measured in a native replica of this image (same users, setpriv, tmpfs key hand-off), proportional set size:
 
@@ -69,22 +99,28 @@ Measured in a native replica of this image (same users, setpriv, tmpfs key hand-
 | 8 concurrent full examinations + replays + Verify Lab + two 8 MiB junk uploads | 67 MiB | 84 MiB | 16 MiB | 169 MiB |
 | Two concurrent 48 MiB-uncompressed hostile bundles | 59 MiB | 89 MiB | 16 MiB | 166 MiB |
 
-Starter is sufficient: about 3x headroom on memory. The gateway's V8 heap is capped at 96 MiB. CPU is the
-tighter resource (0.5 CPU): examinations will be slower than on a workstation, and throughput is bounded
-by the backend's shared 120 requests/min (roughly 10 complete examinations per minute site-wide), which
-is ample for judging. Use Standard (1 CPU / 2 GB, $25/month) only if judges report slowness.
-The image build runs on Render's builders, not within the 512 MB instance.
+These replica figures were taken on `7b0921e`, before the limiter hardening, under synthetic load.
+
+Measurements reported by the owner from a local Docker engine:
+
+| Image | Memory |
+|---|---|
+| `a570bc2` (digest pin, before limiter hardening) | 82.04 MiB of 512 MiB |
+| `209062b` (final hardened image, the one running on Render) | **86.91 MiB of 512 MiB (16.97%)** |
+
+512 MB leaves ample headroom over every measured figure. The gateway's V8 heap is capped at 96 MiB, and
+its rate-limiter tables are bounded (`VK_LIMIT_TRACKED_CLIENTS`). CPU is the tighter resource on the Free
+instance. Throughput is also capped by the backend's shared budget of 120 requests per minute. At about
+10 to 12 requests per complete examination, that works out to roughly 10 examinations per minute
+site-wide. This is a theoretical estimate from the request budget, not a measured Free-tier throughput. A paid instance would remove
+the sleep, but it is not needed for the competition. The image build runs on Render's builders, not
+inside the instance.
 
 ## Before deploying
 
-1. Pin the Node build image (the sandbox that prepared this branch could not reach Docker Hub):
-
-   ```powershell
-   docker pull node:22-bookworm-slim
-   docker image inspect node:22-bookworm-slim --format '{{index .RepoDigests 0}}'
-   ```
-   Replace `FROM node:22-bookworm-slim AS ui` in `deploy/render/Dockerfile` with
-   `FROM node:22-bookworm-slim@sha256:<digest> AS ui`, commit to `deployment/render-demo`.
+1. Node build image pinned by digest: done in `a570bc2`
+   (`node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb`).
+   The Python base and `uv` keep the certified digests.
 
 2. Build and accept locally (PowerShell, repository root, on `deployment/render-demo`):
 
@@ -119,7 +155,7 @@ New → Web Service → connect `koushikark22/verdictkit`.
 | Dockerfile Path | `./deploy/render/Dockerfile` |
 | Docker Build Context Directory | `.` |
 | Docker Command | *(blank — uses the image's `render-demo`)* |
-| Instance Type | Starter — 0.5 CPU, 512 MB ($7/month, prorated) |
+| Instance Type | Free (512 MB, $0/month compute) |
 | Environment Variables | none (optionally `VK_PUBLIC_HOSTS=<custom domain>` if you add one) |
 | Secret Files | none |
 | Health Check Path | `/__gateway/health` |
@@ -132,6 +168,9 @@ Blueprint alternative: New → Blueprint → this repository, branch `deployment
 
 ## After the first deploy
 
+Status: done for `209062b`. The cloud startup and both acceptance runs are recorded under
+"Current deployment". To repeat the checks:
+
 1. Logs must show, in order: `Backend healthy: contract 1.2.0, isolation ENFORCED, judge mode on.` and
    `[gateway] listening on 0.0.0.0:10000`. Two platform-specific stops are fail-closed by design and mean
    **do not proceed**: `[keys] /dev/shm/vk-keys is not on tmpfs; refusing ...` or a `setpriv` permission
@@ -139,7 +178,7 @@ Blueprint alternative: New → Blueprint → this repository, branch `deployment
 2. `python deploy/render/acceptance.py https://verdictkit-demo.onrender.com --mode public --cli .venv\Scripts\verdictkit.exe`
    Public mode sends only browser headers (never `CF-Connecting-IP`, `X-Forwarded-For` or any other
    forwarding header, which Cloudflare refuses with error 1000), gives each test session its own cookie,
-   paces all sessions under one real address's budgets, and waits up to 4 minutes for a cold Free
+   paces all sessions under one real address's budgets, and waits up to 4 minutes for a sleeping Free
    instance. Expected: 50 PASS, 0 FAIL, 20 SKIPPED. The skipped checks (foreign Host, malformed and NTFS
    paths, oversized declared/streamed uploads, OPTIONS/TRACE, rate-limit stress) are those whose outcome
    the upstream ingress decides; they are covered by `--mode local` and are never counted as passes.
