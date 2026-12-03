@@ -12,7 +12,7 @@
 # ── Stage 1: build the three web UIs (portal + Verify Lab, Quote Autopsy, Reel Autopsy) ─────────────────
 # Pin by digest before deploying (see deploy/render/README.md, "Pin the Node image"):
 #   docker pull node:22-bookworm-slim && docker image inspect node:22-bookworm-slim --format '{{index .RepoDigests 0}}'
-FROM node:22-bookworm-slim AS ui
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS ui
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY ui-kit/                  ./ui-kit/
