@@ -37,7 +37,7 @@ The skeleton is the framework: custody, blind examiner, bounded assumption sweep
 Python 3.12 core (canonical JSON, SHA-256 commitments, hash-chained ledger, AES-GCM vault, `Decimal` everywhere, no floats), FastAPI contract 1.2.0, `cryptography` for AES-GCM and Ed25519, Hypothesis and pytest, React, Vite and TypeScript, one Docker image with two OS users. The examiner runs as a different OS user behind an authenticated Unix socket (peer credentials checked) and holds no key. Blinding is OS-user separation, encryption and a type partition, not hashes. An MCP server exposes `list_claim_types`, `verify_claim`, `explain_verdict` and `replay_bundle`, limited to approved file roots.
 
 ## What has been verified
-Runs of 2026-11-27, with logs kept in a private archive and summarised in the ledger:
+Development runs of 2026-11-27 (historical local evidence, not part of the certified CI run below), with logs kept in a private archive and summarised in the ledger:
 
 * Python regression on Windows: 642 passed, 16 skipped, 4 deselected. Same suite inside the Linux image as the custodian user: 623 passed, 15 skipped, 6 deselected.
 * Enforced-isolation gates with `--network none`: startup, isolation, signed bundles (14 checks including unknown, revoked and three tamper cases), judge-mode HTTP lifecycle (no vault key seen in 926 process samples), case and offline replay.
@@ -45,7 +45,7 @@ Runs of 2026-11-27, with logs kept in a private archive and summarised in the le
 * `npm audit` and `pip-audit`: no known vulnerabilities. An independent security review found no blocker (`docs/SECURITY_REVIEW_BATCH3.md`).
 * The same stub claim gives the same sealed verdict hash on Windows (in-process) and in the enforced Linux container; the isolation mode differs and is recorded, the verdict does not.
 
-Final GitHub Actions run: [46057569703](https://github.com/koushikark22/verdictkit/actions/runs/46057569703), both jobs passed on `68e9cc24`.
+Final certified GitHub Actions run: [46066572479](https://github.com/koushikark22/verdictkit/actions/runs/46066572479), both jobs passed (36 of 36 steps) on the certified commit `4dcd90f` (tag `certified-2026-11-27`). An earlier run, [46057569703](https://github.com/koushikark22/verdictkit/actions/runs/46057569703), passed on `68e9cc24`.
 
 ## How Kiro was used
 Facts only; the detail and the limits are in `docs/KIRO_USAGE.md`.
@@ -63,13 +63,15 @@ Keeping the examiner honestly blind (the claim, the key and the vault are separa
 A framework is only reusable if the trust boundary has no domain code in it. Writing the third claim type against the unchanged core was the quickest way to find where that was not true.
 
 ## What is next
-A licensed market-data source for real Reel claims, more state rule snapshots for Quote, and plugin loading with an allow-list so the engine can be deployed beyond a local judge-mode demonstration.
+A licensed market-data source for real Reel claims, more state rule snapshots for Quote, and plugin loading with an allow-list so the engine can be deployed beyond a restricted, sample-data-only demonstration.
 
 ## Try it
-Needs Docker and Node.js 20+: clone the repository, then run `powershell -ExecutionPolicy Bypass -File scripts\Start-VerdictKit.ps1 -Image verdictkit:batch3 -Rebuild` (Windows) or `bash scripts/start-verdictkit.sh --image verdictkit:batch3 --rebuild`, then open the printed URL. Guided links: `/quote/?demo=padded`, `/reel/?demo=fx_reel_impossible_sma`, `/verify?auto=1&sample=lease-consistent&scenario=tampered-bundle`. Repository: https://github.com/koushikark22/verdictkit
+Live demo (sample data only; the first request after 15 idle minutes can take about a minute): https://verdictkit-demo.onrender.com. Guided links: https://verdictkit-demo.onrender.com/quote/?demo=padded, https://verdictkit-demo.onrender.com/reel/?demo=fx_reel_impossible_sma, https://verdictkit-demo.onrender.com/verify?auto=1&sample=lease-consistent&scenario=tampered-bundle
+
+To run it yourself you need Docker and Node.js 20+: clone the repository, then run `powershell -ExecutionPolicy Bypass -File scripts\Start-VerdictKit.ps1 -Image verdictkit:batch3 -Rebuild` (Windows) or `bash scripts/start-verdictkit.sh --image verdictkit:batch3 --rebuild`, then open the printed URL. Guided links: `/quote/?demo=padded`, `/reel/?demo=fx_reel_impossible_sma`, `/verify?auto=1&sample=lease-consistent&scenario=tampered-bundle`. Repository: https://github.com/koushikark22/verdictkit
 
 ## Disclosures
-Demonstration only, not a public service. The demonstration signing key is disposable and proves nothing about any real signer. Quote worksheets are constructed; Reel data is synthetic; external tax and fee checks cover Texas finance worksheets only, from a hash-pinned snapshot retrieved 2026-11-24. No market data is used. Public deployment is not authorised and has not been done.
+Demonstration only, not a production service. The demonstration signing key is disposable and proves nothing about any real signer. Quote worksheets are constructed; Reel data is synthetic; external tax and fee checks cover Texas finance worksheets only, from a hash-pinned snapshot retrieved 2026-11-24. No market data is used. The live demo at https://verdictkit-demo.onrender.com is a restricted, sample-data-only deployment of the certified engine (commit 4dcd90f) from branch deployment/render-demo, which adds deployment files only. It refuses free text, keeps each case visible only to the session that created it, keeps nothing across restarts and runs on a free instance that sleeps when idle. The certified local application is unchanged and separate.
 
 ## Before submitting
 - [ ] Record the video (`docs/DEMO_STORYBOARD.md`), watch it through, and only then add the link here.

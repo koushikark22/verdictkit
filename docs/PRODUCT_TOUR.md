@@ -2,7 +2,7 @@
 
 > Don't trust the claim. Verify the evidence. Reproduce the verdict.
 
-Everything below runs locally. All services listen on `127.0.0.1` only. Samples are constructed worksheets and labelled synthetic price data; nothing here is a real dealer quote, a real market or a real person's claim.
+The same tour also works on the hosted demonstration at https://verdictkit-demo.onrender.com (sample data only; see [Test the live demo](../README.md#test-the-live-demo)). The steps below describe the local run, where all services listen on `127.0.0.1` only. Samples are constructed worksheets and labelled synthetic price data; nothing here is a real dealer quote, a real market or a real person's claim.
 
 ## Start
 

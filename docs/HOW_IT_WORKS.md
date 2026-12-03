@@ -44,7 +44,7 @@ flowchart LR
 * Isolation is within one host: a root compromise of the container defeats it. Reproducibility is for a pinned environment.
 * Expiry is judged when verifying, because there is no trusted timestamp. The demonstration key is disposable and proves nothing about a real signer.
 * Not every claim is verifiable: `INDETERMINATE`, `CONDITIONAL` and `BLOCKED` are answers. Real Reel claims are blocked without licensed data; Quote checks outside facts for Texas finance worksheets only.
-* It is a local demonstration. A cross-site page can send blind writes to its local server, and plugin loading is not yet allow-listed, so a public deployment is not authorised (`SECURITY_REVIEW_BATCH3.md`, NB-1 and KL-1).
+* The certified build is a local, loopback-only demonstration. There, a cross-site page can send blind writes to the local server (`SECURITY_REVIEW_BATCH3.md`, NB-1). The restricted [hosted demonstration](https://verdictkit-demo.onrender.com) runs the same engine behind a separate public gateway. That gateway refuses cross-site writes, validates the Host header and binds each case to the browser session that created it ([`deploy/render/README.md`](https://github.com/koushikark22/verdictkit/blob/deployment/render-demo/deploy/render/README.md) on branch `deployment/render-demo`). Plugin loading is still not allow-listed (KL-1); the hosted image fixes its claim types at build time.
 
 ## Why one framework serves three screens
 
